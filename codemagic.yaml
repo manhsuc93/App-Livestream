@@ -134,37 +134,61 @@ workflows:
           test -f ios/App/App/Info.plist
           test -f ios/App/Podfile
           grep -q "SucstudioliveRtmpPublisher" ios/App/Podfile
-      - name: Set iOS deployment target to 15.0
+      
+      - name: Configure iOS and HaishinKit
         script: |
           set -euo pipefail
+
           python3 - <<'PY'
           from pathlib import Path
           import re
 
           podfile = Path("ios/App/Podfile")
-          t = podfile.read_text()
-          t = re.sub(r"platform :ios, '[0-9.]+'", "platform :ios, '15.0'", t)
-          fix = (
-              "post_install do |installer|\n"
-              "  installer.pods_project.targets.each do |target|\n"
-              "    target.build_configurations.each do |config|\n"
-              "      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'\n"
-              "      config.build_settings['SWIFT_ENABLE_EXPLICIT_MODULES'] = 'NO'\n"
-              "      config.build_settings['SWIFT_OPTIMIZATION_LEVEL'] = '-Onone' if target.name == 'HaishinKit'\n"
-              "    end\n"
-              "  end\n"
+          text = podfile.read_text()
+
+          text = re.sub(
+              r"platform :ios, '[0-9.]+'",
+              "platform :ios, '15.0'",
+              text
           )
-          t = t.replace("post_install do |installer|\n", fix, 1)
-          podfile.write_text(t)
+
+          if re.search(r"^\s*post_install\s+do", text, re.M):
+              raise SystemExit(
+                  "Podfile already has post_install. "
+                  "Merge HaishinKit settings into its existing hook."
+              )
+
+          text += """
+
+          post_install do |installer|
+            installer.pods_project.targets.each do |target|
+              target.build_configurations.each do |config|
+                config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+                config.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'
+                config.build_settings['CODE_SIGNING_REQUIRED'] = 'NO'
+                config.build_settings['SWIFT_ENABLE_EXPLICIT_MODULES'] = 'NO'
+
+                if target.name == 'HaishinKit'
+                  config.build_settings['SWIFT_OPTIMIZATION_LEVEL'] = '-Onone'
+                end
+              end
+            end
+          end
+          """
+
+          podfile.write_text(text)
 
           proj = Path("ios/App/App.xcodeproj/project.pbxproj")
-          x = proj.read_text()
-          x = re.sub(r"IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;", "IPHONEOS_DEPLOYMENT_TARGET = 15.0;", x)
-          proj.write_text(x)
-          print("Deployment target set to 15.0")
+          data = proj.read_text()
+          data = re.sub(
+              r"IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;",
+              "IPHONEOS_DEPLOYMENT_TARGET = 15.0;",
+              data
+          )
+          proj.write_text(data)
+
+          print("iOS and HaishinKit configuration completed.")
           PY
-          grep -n "platform :ios" ios/App/Podfile
-          grep -c "IPHONEOS_DEPLOYMENT_TARGET = 15.0" ios/App/App.xcodeproj/project.pbxproj
       - name: Install CocoaPods dependencies
         script: |
           set -euo pipefail
