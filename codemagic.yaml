@@ -255,38 +255,30 @@ workflows:
           echo "iOS build successful."
 
       
-      - name: Export IPA for download
+      
+      - name: Export unsigned IPA
         script: |
           set -euo pipefail
 
           APP_PATH="$CM_BUILD_DIR/build/ios/Build/Products/Release-iphoneos/App.app"
-          EXPORT_DIR="$CM_BUILD_DIR/build/ios/export"
-          PAYLOAD_DIR="$EXPORT_DIR/Payload"
-          IPA_PATH="$CM_BUILD_DIR/build/ios/Sucstudiolive-iOS-unsigned.ipa"
-
-          echo "Checking iOS application..."
+          IPA_PATH="$CM_BUILD_DIR/Sucstudiolive-unsigned.ipa"
+          STAGE="$CM_BUILD_DIR/ipa-staging"
 
           test -d "$APP_PATH"
 
-          rm -rf "$EXPORT_DIR"
-          mkdir -p "$PAYLOAD_DIR"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE/Payload"
 
-          echo "Packaging IPA..."
+          ditto "$APP_PATH" "$STAGE/Payload/App.app"
 
-          ditto "$APP_PATH" "$PAYLOAD_DIR/App.app"
-
-          cd "$EXPORT_DIR"
+          cd "$STAGE"
           zip -qry "$IPA_PATH" Payload
-
-          echo "Verifying IPA..."
 
           test -s "$IPA_PATH"
           unzip -t "$IPA_PATH"
 
-          echo "IPA export completed:"
+          echo "===== IPA READY ====="
           ls -lh "$IPA_PATH"
-
+          file "$IPA_PATH"
     artifacts:
-      - build/ios/Sucstudiolive-iOS-unsigned.ipa
-      - build/ios/Build/Products/Release-iphoneos/App.app
-      - /tmp/xcodebuild_logs/*.log
+      - Sucstudiolive-unsigned.ipa
