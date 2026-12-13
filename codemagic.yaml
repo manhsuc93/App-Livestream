@@ -253,32 +253,33 @@ workflows:
           fi
 
           echo "iOS build successful."
-
-      
-      
-      - name: Export unsigned IPA
+                - name: Package unsigned IPA
         script: |
           set -euo pipefail
 
           APP_PATH="$CM_BUILD_DIR/build/ios/Build/Products/Release-iphoneos/App.app"
-          IPA_PATH="$CM_BUILD_DIR/Sucstudiolive-unsigned.ipa"
-          STAGE="$CM_BUILD_DIR/ipa-staging"
+          STAGE="$CM_BUILD_DIR/build/ios/ipa-staging"
+          IPA_OUT="$CM_BUILD_DIR/build/ios/Sucstudiolive-iOS-unsigned.ipa"
+          ZIP_OUT="$CM_BUILD_DIR/build/ios/Sucstudiolive-iOS-unsigned.ipa.zip"
 
           test -d "$APP_PATH"
 
-          rm -rf "$STAGE"
           mkdir -p "$STAGE/Payload"
-
           ditto "$APP_PATH" "$STAGE/Payload/App.app"
 
           cd "$STAGE"
-          zip -qry "$IPA_PATH" Payload
+          zip -qry "$IPA_OUT" Payload
+          test -s "$IPA_OUT"
 
-          test -s "$IPA_PATH"
-          unzip -t "$IPA_PATH"
+          mkdir -p "$STAGE/zip-out"
+          cp "$IPA_OUT" "$STAGE/zip-out/Sucstudiolive-iOS-unsigned.ipa"
+          cd "$STAGE/zip-out"
+          zip -qry "$ZIP_OUT" Sucstudiolive-iOS-unsigned.ipa
+          test -s "$ZIP_OUT"
 
-          echo "===== IPA READY ====="
-          ls -lh "$IPA_PATH"
-          file "$IPA_PATH"
+          echo "Unsigned IPA and ZIP packaged successfully."
+
     artifacts:
-      - Sucstudiolive-unsigned.ipa
+      - build/ios/Sucstudiolive-iOS-unsigned.ipa.zip
+      - build/ios/Sucstudiolive-iOS-unsigned.ipa
+      - /tmp/xcodebuild_logs/*.log
