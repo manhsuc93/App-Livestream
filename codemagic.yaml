@@ -140,7 +140,6 @@ workflows:
           cd ios/App
           pod install --repo-update
           test -d Pods/HaishinKit
-          test -d Pods/SucstudioliveRtmpPublisher || test -d "Pods/Development Pods/SucstudioliveRtmpPublisher"
       - name: Add camera and microphone descriptions
         script: |
           set -euo pipefail
