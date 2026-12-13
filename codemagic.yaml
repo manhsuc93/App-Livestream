@@ -253,7 +253,8 @@ workflows:
           fi
 
           echo "iOS build successful."
-     - name: Package unsigned IPA
+
+      - name: Package unsigned IPA
         script: |
           set -euo pipefail
 
