@@ -196,7 +196,8 @@ public class RtmpPublisherPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         let outputSize = stream.videoSettings.videoSize
-        applyOverlay(call.data, to: stream, width: Int(outputSize.width), height: Int(outputSize.height))
+        let overlayData = call.getObject("overlay") ?? call.options
+        applyOverlay(overlayData, to: stream, width: Int(outputSize.width), height: Int(outputSize.height))
         call.resolve()
     }
 
