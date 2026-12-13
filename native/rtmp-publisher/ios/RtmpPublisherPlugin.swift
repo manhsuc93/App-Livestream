@@ -91,7 +91,7 @@ public class RtmpPublisherPlugin: CAPPlugin, CAPBridgedPlugin {
             let height = video["height"] as? Int ?? 720
             let fps = video["fps"] as? Int ?? 30
             let bitrate = video["bitrate"] as? Int ?? 2_500_000
-            let profile = kVTProfileLevel_H264_Baseline_3_1 as String
+            let profile = "H264_Baseline_3_1"
 
             rtmp.frameRate = Float64(fps)
             rtmp.sessionPreset = width >= 1920 ? .hd1920x1080 : .hd1280x720
