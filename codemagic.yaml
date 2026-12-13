@@ -194,13 +194,14 @@ workflows:
           STATUS=$?
           set -e
           if [ "$STATUS" -ne 0 ]; then
+            set +e +o pipefail
             echo ""
-            echo "################ LOI (rut gon) ################"
-            grep -E "error:|fatal error" "$LOG" | sed -E 's#/Users/builder/clone/##g; s#.*(error:|fatal error:)#\1#' | cut -c1-220 | sort -u | head -25
-            echo "################ FILE LIEN QUAN ################"
-            grep -E "error:" "$LOG" | grep -oE "[A-Za-z0-9_/.+-]+\.(swift|m|h|mm)(:[0-9]+)?" | sort -u | head -15
-            echo "################ 25 DONG CUOI ################"
-            tail -n 25 "$LOG" | cut -c1-200
+            echo "######## 1. CAC LENH BI LOI ########"
+            grep -n -A12 "The following build commands failed" "$LOG" | cut -c1-200
+            echo "######## 2. DONG CO TU KHOA LOI ########"
+            grep -nEi "error|fatal|stack dump|assertion|segmentation|crash|unable to|cannot find|no such module|undefined symbol|ld:" "$LOG" | sed -E 's#/Users/builder/clone/##g' | grep -v "^[0-9]*:.*-W" | cut -c1-200 | head -30
+            echo "######## 3. 60 DONG CUOI ########"
+            tail -n 60 "$LOG" | cut -c1-200
             exit "$STATUS"
           fi
           echo "Build OK"
