@@ -1,3 +1,4 @@
+
 workflows:
   live-studio-android-debug:
     name: Sucstudiolive - Android test APK
@@ -6,6 +7,7 @@ workflows:
     environment:
       node: v22.11.0
       java: 17
+
     scripts:
       - name: Check project files
         script: |
@@ -13,10 +15,12 @@ workflows:
           test -f package.json
           test -f capacitor.config.ts
           test -f Studio_Livestream.html
+
       - name: Install dependencies
         script: |
           set -euo pipefail
           npm install --no-audit --no-fund
+
       - name: Prepare web assets
         script: |
           set -euo pipefail
@@ -24,25 +28,23 @@ workflows:
           npm run verify
           test -s www/index.html
           test -s www/native-bridge.js
-      
-  
+
       - name: Generate Android project and sync plugins
         script: |
           set -euo pipefail
-
           npx cap add android
           npx cap sync android
 
-          # Add an HTTPS Google Maven mirror while retaining Google's official repository.
           python3 - <<'PY'
           from pathlib import Path
           import re
 
           mirror = 'maven { url "https://maven.aliyun.com/repository/google" }'
+
           for name in ("android/settings.gradle", "android/build.gradle"):
               p = Path(name)
               if not p.exists():
-                  raise SystemExit(f"Cannot find generated Gradle file: {name}")
+                  raise SystemExit(f"Missing: {name}")
               text = p.read_text()
               if mirror not in text:
                   text = re.sub(
@@ -53,41 +55,27 @@ workflows:
                   )
                   p.write_text(text)
 
-          print("Google Maven mirror configured; official google() retained.")
-          PY
-
-          python3 - <<'PY'
-          from pathlib import Path
-
           p = Path("android/build.gradle")
-          if not p.exists():
-              raise SystemExit("Cannot find android/build.gradle")
-
           s = p.read_text()
 
           if "jitpack.io" not in s:
               marker = "allprojects {"
               start = s.find(marker)
               if start < 0:
-                  raise SystemExit("Cannot find allprojects block in android/build.gradle")
+                  raise SystemExit("Cannot find allprojects block")
 
               repo = s.find("repositories {", start)
               if repo < 0:
                   raise SystemExit("Cannot find repositories block")
 
               pos = repo + len("repositories {")
-              s = (
-                  s[:pos]
-                  + '\n        maven { url "https://jitpack.io" }'
-                  + s[pos:]
-              )
+              s = s[:pos] + '\n        maven { url "https://jitpack.io" }' + s[pos:]
               p.write_text(s)
 
-          print("JitPack configured in android/build.gradle")
+          print("Android repositories configured.")
           PY
 
           test -x android/gradlew
-
 
       - name: Build debug APK
         script: |
@@ -95,6 +83,7 @@ workflows:
           cd android
           ./gradlew --no-daemon --refresh-dependencies assembleDebug
           test -s app/build/outputs/apk/debug/app-debug.apk
+
     artifacts:
       - android/app/build/outputs/apk/debug/*.apk
       - android/app/build/outputs/mapping/**/mapping.txt
@@ -104,10 +93,12 @@ workflows:
     name: Sucstudiolive - iOS unsigned build
     max_build_duration: 60
     instance_type: mac_mini_m2
+
     environment:
       xcode: 26.6
       node: v22.11.0
       cocoapods: default
+
     scripts:
       - name: Check project files
         script: |
@@ -115,10 +106,12 @@ workflows:
           test -f package.json
           test -f capacitor.config.ts
           test -f Studio_Livestream.html
+
       - name: Install dependencies
         script: |
           set -euo pipefail
           npm install --no-audit --no-fund
+
       - name: Prepare web assets
         script: |
           set -euo pipefail
@@ -126,6 +119,7 @@ workflows:
           npm run verify
           test -s www/index.html
           test -s www/native-bridge.js
+
       - name: Generate iOS project and sync plugins
         script: |
           set -euo pipefail
@@ -134,7 +128,7 @@ workflows:
           test -f ios/App/App/Info.plist
           test -f ios/App/Podfile
           grep -q "SucstudioliveRtmpPublisher" ios/App/Podfile
-      
+
       - name: Configure iOS and HaishinKit
         script: |
           set -euo pipefail
@@ -152,15 +146,7 @@ workflows:
               text
           )
 
-          if re.search(r"^\s*post_install\s+do", text, re.M):
-              raise SystemExit(
-                  "Podfile already has post_install. "
-                  "Merge HaishinKit settings into its existing hook."
-              )
-
-          text += """
-
-          post_install do |installer|
+          settings = """
             installer.pods_project.targets.each do |target|
               target.build_configurations.each do |config|
                 config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
@@ -173,76 +159,122 @@ workflows:
                 end
               end
             end
-          end
           """
+
+          pattern = r"(post_install\s+do\s+\|installer\|\s*\n)"
+
+          if re.search(pattern, text):
+              text = re.sub(
+                  pattern,
+                  lambda m: m.group(1) + settings + "\n",
+                  text,
+                  count=1
+              )
+          else:
+              text += "\npost_install do |installer|\n"
+              text += settings
+              text += "\nend\n"
 
           podfile.write_text(text)
 
           proj = Path("ios/App/App.xcodeproj/project.pbxproj")
           data = proj.read_text()
+
           data = re.sub(
               r"IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;",
               "IPHONEOS_DEPLOYMENT_TARGET = 15.0;",
               data
           )
+
           proj.write_text(data)
 
-          print("iOS and HaishinKit configuration completed.")
+          print("iOS deployment target and HaishinKit configured.")
           PY
+
       - name: Install CocoaPods dependencies
         script: |
           set -euo pipefail
           cd ios/App
           pod install --repo-update
           test -d Pods/HaishinKit
+
       - name: Add camera and microphone descriptions
         script: |
           set -euo pipefail
+
           PLIST="ios/App/App/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set :NSCameraUsageDescription Sucstudiolive cần camera để phát hình ảnh." "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string Sucstudiolive cần camera để phát hình ảnh." "$PLIST"
-          /usr/libexec/PlistBuddy -c "Set :NSMicrophoneUsageDescription Sucstudiolive cần micro để phát âm thanh." "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string Sucstudiolive cần micro để phát âm thanh." "$PLIST"
+
+          /usr/libexec/PlistBuddy -c "Set :NSCameraUsageDescription Sucstudiolive cần camera để phát hình ảnh." "$PLIST" 2>/dev/null || \
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string Sucstudiolive cần camera để phát hình ảnh." "$PLIST"
+
+          /usr/libexec/PlistBuddy -c "Set :NSMicrophoneUsageDescription Sucstudiolive cần micro để phát âm thanh." "$PLIST" 2>/dev/null || \
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string Sucstudiolive cần micro để phát âm thanh." "$PLIST"
+
       - name: Build iOS app (unsigned)
         script: |
           set -euo pipefail
+
           mkdir -p /tmp/xcodebuild_logs
           LOG=/tmp/xcodebuild_logs/build.log
+
           set +e
-       xcodebuild -workspace ios/App/App.xcworkspace \
-  -scheme App \
-  -configuration Release \
-  -sdk iphoneos \
-  -destination 'generic/platform=iOS' \
-  -derivedDataPath "$CM_BUILD_DIR/build/ios" \
-  ENABLE_USER_SCRIPT_SANDBOXING=NO \
-  CODE_SIGNING_ALLOWED=NO \
-  CODE_SIGNING_REQUIRED=NO \
-  CODE_SIGN_IDENTITY="" \
-  SWIFT_ENABLE_EXPLICIT_MODULES=NO \
-  build > "$LOG" 2>&1
+
+          xcodebuild -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$CM_BUILD_DIR/build/ios" \
+            ENABLE_USER_SCRIPT_SANDBOXING=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            SWIFT_ENABLE_EXPLICIT_MODULES=NO \
+            build > "$LOG" 2>&1
+
           STATUS=$?
           set -e
+
           if [ "$STATUS" -ne 0 ]; then
-            set +e +o pipefail
-            echo ""
-            echo "######## 1. CAC LENH BI LOI ########"
+            set +e
+
+            echo "######## BUILD COMMANDS FAILED ########"
             grep -n -A12 "The following build commands failed" "$LOG" | cut -c1-200
-            echo "######## 2. DONG CO TU KHOA LOI ########"
-            grep -nEi "error|fatal|stack dump|assertion|segmentation|crash|unable to|cannot find|no such module|undefined symbol|ld:" "$LOG" | sed -E 's#/Users/builder/clone/##g' | grep -v "^[0-9]*:.*-W" | cut -c1-200 | head -30
-            echo "######## 3. 60 DONG CUOI ########"
+
+            echo "######## ERROR DETAILS ########"
+            grep -nEi "error|fatal|stack dump|assertion|segmentation|crash|unable to|cannot find|no such module|undefined symbol|ld:" "$LOG" | \
+              sed -E 's#/Users/builder/clone/##g' | \
+              grep -v "^[0-9]*:.*-W" | \
+              cut -c1-200 | head -30
+
+            echo "######## LAST 60 LOG LINES ########"
             tail -n 60 "$LOG" | cut -c1-200
+
             exit "$STATUS"
           fi
-          echo "Build OK"
+
+          echo "iOS build successful."
+
       - name: Package unsigned IPA
         script: |
           set -euo pipefail
+
           APP_PATH="$CM_BUILD_DIR/build/ios/Build/Products/Release-iphoneos/App.app"
           STAGE="$CM_BUILD_DIR/build/ios/ipa-staging"
+
           test -d "$APP_PATH"
-          mkdir -p "$CM_BUILD_DIR/build/ios" "$STAGE/Payload"
+
+          mkdir -p "$STAGE/Payload"
           ditto "$APP_PATH" "$STAGE/Payload/App.app"
+
           cd "$STAGE"
+
           zip -qry "$CM_BUILD_DIR/build/ios/Sucstudiolive-iOS-unsigned.ipa" Payload
+
+          test -s "$CM_BUILD_DIR/build/ios/Sucstudiolive-iOS-unsigned.ipa"
+
+          echo "Unsigned IPA packaged successfully."
+
     artifacts:
       - build/ios/Sucstudiolive-iOS-unsigned.ipa
       - build/ios/Build/Products/Release-iphoneos/App.app
