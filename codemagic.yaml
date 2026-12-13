@@ -274,8 +274,14 @@ workflows:
           test -s "$CM_BUILD_DIR/build/ios/Sucstudiolive-iOS-unsigned.ipa"
 
           echo "Unsigned IPA packaged successfully."
-
+  ios-unsigned:
+    name: iOS Unsigned IPA
+    scripts:
+      # Giữ nguyên các bước build và package unsigned IPA hiện tại của bạn
+      - name: Build iOS app (unsigned)
+        script: |
+          # Script build hiện tại của bạn
     artifacts:
-      - build/ios/Sucstudiolive-iOS-unsigned.ipa
-      - build/ios/Build/Products/Release-iphoneos/App.app
+      - build/ios/ipa/*.ipa
+      - build/ios/**/*.ipa
       - /tmp/xcodebuild_logs/*.log
