@@ -149,6 +149,7 @@ workflows:
               "  installer.pods_project.targets.each do |target|\n"
               "    target.build_configurations.each do |config|\n"
               "      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'\n"
+              "      config.build_settings['SWIFT_ENABLE_EXPLICIT_MODULES'] = 'NO'\n"
               "    end\n"
               "  end\n"
           )
@@ -188,15 +189,18 @@ workflows:
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$CM_BUILD_DIR/build/ios" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            SWIFT_ENABLE_EXPLICIT_MODULES=NO \
             build > "$LOG" 2>&1
           STATUS=$?
           set -e
           if [ "$STATUS" -ne 0 ]; then
             echo ""
-            echo "################ TOM TAT LOI BUILD ################"
-            grep -nE "error:|fatal error|\*\* BUILD FAILED|Stack dump|While (evaluating|running|compiling)|Compiling .* for module" "$LOG" | sort -u -t: -k2 | head -40
-            echo "################ 30 DONG CUOI ################"
-            tail -n 30 "$LOG"
+            echo "################ LOI (rut gon) ################"
+            grep -E "error:|fatal error" "$LOG" | sed -E 's#/Users/builder/clone/##g; s#.*(error:|fatal error:)#\1#' | cut -c1-220 | sort -u | head -25
+            echo "################ FILE LIEN QUAN ################"
+            grep -E "error:" "$LOG" | grep -oE "[A-Za-z0-9_/.+-]+\.(swift|m|h|mm)(:[0-9]+)?" | sort -u | head -15
+            echo "################ 25 DONG CUOI ################"
+            tail -n 25 "$LOG" | cut -c1-200
             exit "$STATUS"
           fi
           echo "Build OK"
