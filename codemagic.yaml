@@ -95,7 +95,7 @@ workflows:
     instance_type: mac_mini_m2
 
     environment:
-      xcode: 26.6
+      xcode: 16.4
       node: v22.11.0
       cocoapods: default
 
