@@ -200,6 +200,10 @@
                             <span id="destPlatformText" class="font-medium text-red-400">YouTube Live</span>
                         </div>
                         <div class="flex items-center justify-between">
+                            <span class="text-slate-400">Liên kết:</span>
+                            <span id="platformLinkStatusText" class="font-medium text-slate-300">Chưa liên kết</span>
+                        </div>
+                        <div class="flex items-center justify-between">
                             <span class="text-slate-400">Độ phân giải:</span>
                             <span class="font-medium text-slate-200">1080p (Full HD)</span>
                         </div>
@@ -351,19 +355,32 @@
                         <i data-lucide="radio" class="w-4 h-4 text-red-400"></i> Phát RTMP trực tiếp
                     </label>
                     <div class="rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-3 text-[11px] leading-relaxed text-emerald-100">
-                        Nhập địa chỉ RTMP/RTMPS và Stream Key do YouTube, Facebook hoặc máy chủ RTMP cung cấp. Ứng dụng sẽ gửi luồng thẳng đến máy chủ đích, không qua máy chủ trung gian.
+                        Chọn nền tảng để liên kết & tự lấy luồng giống PRISM Live, hoặc nhập tay RTMP/RTMPS và Stream Key khi dùng máy chủ tùy chỉnh.
                     </div>
                     <div class="space-y-2 text-xs">
                         <label class="text-slate-400 block" for="destinationSelect">Nền tảng đích</label>
-                        <select id="destinationSelect" onchange="updateDestinationLabel()" class="w-full bg-slate-900 border border-studio-border rounded-lg p-2.5 text-slate-200">
+                        <select id="destinationSelect" onchange="handleDestinationChange()" class="w-full bg-slate-900 border border-studio-border rounded-lg p-2.5 text-slate-200">
                             <option value="youtube">YouTube Live</option>
                             <option value="facebook">Facebook Live</option>
                             <option value="custom">RTMP tùy chỉnh</option>
                         </select>
+
+                        <!-- Quick Platform Connect Buttons (PRISM Live style) -->
+                        <div class="grid grid-cols-2 gap-2 pt-1">
+                            <button type="button" id="connectYoutubeBtn" onclick="selectAndConnectPlatform('youtube')" class="bg-red-600/20 hover:bg-red-600/30 border border-red-500/40 text-red-200 rounded-lg py-2 px-2.5 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition">
+                                <span>▶</span>
+                                <span>Liên kết YouTube</span>
+                            </button>
+                            <button type="button" id="connectFacebookBtn" onclick="selectAndConnectPlatform('facebook')" class="bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-blue-200 rounded-lg py-2 px-2.5 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition">
+                                <span>f</span>
+                                <span>Liên kết Facebook</span>
+                            </button>
+                        </div>
+
                         <label class="text-slate-400 block" for="rtmpUrl">RTMP Server URL</label>
                         <input id="rtmpUrl" type="url" inputmode="url" autocomplete="url" placeholder="rtmps://a.rtmp.youtube.com/live2" class="w-full bg-slate-900 border border-studio-border rounded-lg p-2.5 text-slate-200 font-mono text-[11px]">
                         <label class="text-slate-400 block" for="rtmpKey">Stream Key</label>
-                        <input id="rtmpKey" type="password" autocomplete="off" placeholder="Dán khóa phát trực tiếp" class="w-full bg-slate-900 border border-studio-border rounded-lg p-2.5 text-slate-200">
+                        <input id="rtmpKey" type="password" autocomplete="off" placeholder="Tự lấy khi liên kết hoặc dán khóa luồng" class="w-full bg-slate-900 border border-studio-border rounded-lg p-2.5 text-slate-200">
                         <label class="text-slate-400 block" for="videoCodec">Bộ mã hóa video</label>
                         <select id="videoCodec" class="w-full bg-slate-900 border border-studio-border rounded-lg p-2.5 text-slate-200">
                             <option value="h264" selected>H.264 / AVC · tương thích rộng</option>
@@ -404,9 +421,218 @@
       const webcamVideo=document.getElementById('webcamVideo');
       let lastDraw=0, tickerWidth=0;
 
+      // Cấu hình liên kết nền tảng (điền Client ID / App ID của bạn để tự tạo broadcast & lấy Stream Key)
+      const PLATFORM_AUTH_CONFIG = {
+        youtube: {
+          clientId: '',
+          redirectUri: 'sucstudiolive://auth/youtube',
+          scopes: 'https://www.googleapis.com/auth/youtube https://www.googleapis.com/auth/youtube.force-ssl',
+          defaultServerUrl: 'rtmp://a.rtmp.youtube.com/live2'
+        },
+        facebook: {
+          appId: '',
+          redirectUri: 'sucstudiolive://auth/facebook',
+          scopes: 'publish_video',
+          defaultServerUrl: 'rtmps://live-api-s.facebook.com:443/rtmp/'
+        },
+        custom: {
+          defaultServerUrl: ''
+        }
+      };
+
+      const linkedPlatformSessions = {
+        youtube: null,
+        facebook: null
+      };
+
+      function setPlatformLinkBadge(text, connected = false) {
+        const node = document.getElementById('platformLinkStatusText');
+        if (!node) return;
+        node.textContent = text;
+        node.className = connected ? 'font-semibold text-emerald-400' : 'font-medium text-slate-300';
+      }
+
+      function applyPlatformCredentials({ platform, rtmpUrl, streamKey, accessToken = '' }) {
+        const urlEl = document.getElementById('rtmpUrl');
+        const keyEl = document.getElementById('rtmpKey');
+        if (urlEl && rtmpUrl) urlEl.value = rtmpUrl;
+        if (keyEl && typeof streamKey === 'string' && streamKey) keyEl.value = streamKey;
+
+        if (platform === 'youtube' || platform === 'facebook') {
+          linkedPlatformSessions[platform] = {
+            platform,
+            rtmpUrl: rtmpUrl || PLATFORM_AUTH_CONFIG[platform].defaultServerUrl,
+            streamKey: streamKey || '',
+            accessToken
+          };
+          sessionStorage.setItem('sucstudiolive_linked_stream', JSON.stringify(linkedPlatformSessions[platform]));
+          setPlatformLinkBadge(streamKey ? 'Đã lấy luồng tự động' : 'Đã điền máy chủ', Boolean(streamKey));
+        } else {
+          setPlatformLinkBadge('Nhập thủ công', false);
+        }
+      }
+
+      async function selectAndConnectPlatform(platform) {
+        const destSelect = document.getElementById('destinationSelect');
+        if (destSelect && destSelect.value !== platform) {
+          destSelect.value = platform;
+          updateDestinationLabel();
+        }
+
+        if (platform === 'custom') {
+          setPlatformLinkBadge('Nhập thủ công', false);
+          return;
+        }
+
+        const preset = PLATFORM_AUTH_CONFIG[platform];
+        if (preset?.defaultServerUrl) {
+          applyPlatformCredentials({ platform, rtmpUrl: preset.defaultServerUrl, streamKey: '' });
+        }
+
+        if (platform === 'youtube') {
+          if (!preset.clientId) {
+            setStatus('Đã chọn YouTube Live và điền sẵn RTMP URL. Cấu hình clientId để tự đăng nhập & lấy Stream Key.');
+            return;
+          }
+          const authUrl =
+            `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(preset.clientId)}` +
+            `&redirect_uri=${encodeURIComponent(preset.redirectUri)}` +
+            `&scope=${encodeURIComponent(preset.scopes)}` +
+            `&response_type=token&include_granted_scopes=true`;
+          setPlatformLinkBadge('Đang liên kết YouTube...', false);
+          window.open(authUrl, '_blank');
+          return;
+        }
+
+        if (platform === 'facebook') {
+          if (!preset.appId) {
+            setStatus('Đã chọn Facebook Live và điền sẵn RTMPS URL. Cấu hình appId để tự đăng nhập & lấy Stream Key.');
+            return;
+          }
+          const authUrl =
+            `https://www.facebook.com/v21.0/dialog/oauth?client_id=${encodeURIComponent(preset.appId)}` +
+            `&redirect_uri=${encodeURIComponent(preset.redirectUri)}` +
+            `&scope=${encodeURIComponent(preset.scopes)}` +
+            `&response_type=token`;
+          setPlatformLinkBadge('Đang liên kết Facebook...', false);
+          window.open(authUrl, '_blank');
+        }
+      }
+
+      window.handlePlatformAuthCallback = async function (callbackUrl) {
+        try {
+          const parsed = new URL(callbackUrl);
+          const hashParams = new URLSearchParams((parsed.hash || '').replace(/^#/, ''));
+          const queryParams = parsed.searchParams;
+          const token = hashParams.get('access_token') || queryParams.get('access_token');
+          if (!token) return;
+
+          if (parsed.host === 'facebook') {
+            const res = await fetch(`https://graph.facebook.com/v21.0/me/live_videos?access_token=${encodeURIComponent(token)}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ status: 'LIVE_NOW' })
+            });
+            const data = await res.json();
+            if (data.stream_url) {
+              const slashIdx = data.stream_url.lastIndexOf('/');
+              const rtmpUrl = slashIdx > -1 ? data.stream_url.slice(0, slashIdx + 1) : data.stream_url;
+              const streamKey = slashIdx > -1 ? data.stream_url.slice(slashIdx + 1) : '';
+              applyPlatformCredentials({ platform: 'facebook', rtmpUrl, streamKey, accessToken: token });
+              setStatus('Đã liên kết Facebook Live và tự động điền thông tin luồng.');
+            }
+          }
+
+          if (parsed.host === 'youtube') {
+            const broadcastRes = await fetch('https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet,contentDetails,status', {
+              method: 'POST',
+              headers: {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({
+                snippet: {
+                  title: 'Sucstudiolive Stream',
+                  scheduledStartTime: new Date().toISOString()
+                },
+                contentDetails: { monitorStream: { enableMonitorStream: false } },
+                status: { privacyStatus: 'public' }
+              })
+            });
+            const broadcast = await broadcastRes.json();
+
+            const streamRes = await fetch('https://www.googleapis.com/youtube/v3/liveStreams?part=snippet,cdn', {
+              method: 'POST',
+              headers: {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({
+                snippet: { title: 'Sucstudiolive RTMP Stream' },
+                cdn: { frameRate: '30fps', ingestionType: 'rtmp', resolution: '720p' }
+              })
+            });
+            const stream = await streamRes.json();
+
+            if (broadcast.id && stream.id) {
+              await fetch(`https://www.googleapis.com/youtube/v3/liveBroadcasts/bind?id=${encodeURIComponent(broadcast.id)}&part=id,contentDetails&streamId=${encodeURIComponent(stream.id)}`, {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${token}` }
+              });
+            }
+
+            applyPlatformCredentials({
+              platform: 'youtube',
+              rtmpUrl: stream?.cdn?.ingestionInfo?.ingestionAddress || PLATFORM_AUTH_CONFIG.youtube.defaultServerUrl,
+              streamKey: stream?.cdn?.ingestionInfo?.streamName || '',
+              accessToken: token
+            });
+            setStatus('Đã liên kết YouTube Live và tự động điền thông tin luồng.');
+          }
+        } catch (err) {
+          setStatus('Lỗi xử lý liên kết tài khoản: ' + (err.message || err));
+        }
+      };
+
+      async function ensurePlatformStreamCredentials(platform) {
+        if (!platform || platform === 'custom') return null;
+        const cached = linkedPlatformSessions[platform];
+        if (cached?.rtmpUrl && cached?.streamKey) {
+          return cached;
+        }
+        try {
+          const saved = JSON.parse(sessionStorage.getItem('sucstudiolive_linked_stream') || 'null');
+          if (saved?.platform === platform && saved?.rtmpUrl && saved?.streamKey) {
+            linkedPlatformSessions[platform] = saved;
+            return saved;
+          }
+        } catch (_) {}
+        return null;
+      }
+
+      function handleDestinationChange() {
+        updateDestinationLabel();
+        const dest = selectedDestination();
+        if (dest === 'youtube' || dest === 'facebook') {
+          const preset = PLATFORM_AUTH_CONFIG[dest];
+          const urlEl = document.getElementById('rtmpUrl');
+          if (urlEl && !urlEl.value.trim() && preset?.defaultServerUrl) {
+            urlEl.value = preset.defaultServerUrl;
+          }
+          const cached = linkedPlatformSessions[dest];
+          if (cached?.rtmpUrl && cached?.streamKey) {
+            applyPlatformCredentials(cached);
+          } else {
+            setPlatformLinkBadge('Sẵn sàng liên kết', false);
+          }
+        } else {
+          setPlatformLinkBadge('Nhập thủ công', false);
+        }
+      }
+
       window.addEventListener('load', async()=>{
         if(window.lucide) lucide.createIcons();
-        updateDestinationLabel();
+        handleDestinationChange();
         setCanvasRatio('16:9'); resizeCanvas(); tickerX=canvas.width;
         updateCameraPreviewState(false,'Camera chưa bật. Vùng xem trước sẽ hiển thị ngay tại đây.');
         await enumerateCameras();
@@ -535,13 +761,10 @@
         setCameraButtonState(false);updateCameraPreviewState(false,target==='environment'?'Đang mở camera sau…':'Đang mở camera trước…');
         const common={width:{ideal:1920},height:{ideal:1080},aspectRatio:{ideal:16/9},frameRate:{ideal:30,max:30}};
         let lastError=null;
-        // Try the explicit facingMode first. Safari on iPhone may expose several
-        // rear lenses with device IDs, so facingMode is more reliable than cycling IDs.
         for(const mode of [{exact:target},{ideal:target}]){
           try{await openCamera({...common,facingMode:mode});setStatus(target==='environment'?'Đã bật camera sau.':'Đã bật camera trước.');return;}
           catch(err){lastError=err;if(webcamStream){webcamStream.getTracks().forEach(t=>t.stop());webcamStream=null;}webcamVideo.srcObject=null;}
         }
-        // Fallback: match device labels after permission has revealed camera names.
         try{
           await enumerateCameras();
           const options=Array.from(document.getElementById('cameraSelect').options);
@@ -549,7 +772,6 @@
           const match=options.find(o=>pattern.test(o.textContent||'')&&o.value&&o.value!==oldDeviceId);
           if(match){await openCamera({...common,deviceId:{exact:match.value}});setStatus(target==='environment'?'Đã bật camera sau theo thiết bị.':'Đã bật camera trước theo thiết bị.');return;}
         }catch(err){lastError=err;if(webcamStream){webcamStream.getTracks().forEach(t=>t.stop());webcamStream=null;}webcamVideo.srcObject=null;}
-        // Restore the previous camera if this device/browser does not expose the requested lens.
         if(oldDeviceId){
           try{await openCamera({...common,deviceId:{exact:oldDeviceId}});window.preferredCameraFacing=oldSettings.facingMode||window.activeCameraFacing||'user';setStatus('Thiết bị không mở được camera '+(target==='environment'?'sau':'trước')+'. Đã khôi phục camera trước đó.');return;}
           catch(restoreError){lastError=restoreError;}
@@ -575,7 +797,6 @@
           const index=ids.indexOf(currentId);targetId=ids[(index+1+ids.length)%ids.length]||'';
           if(targetId) select.value=targetId;
         } else if(!cycle) targetId=select.value;
-        // iOS Safari often requires releasing the current camera before opening the other lens.
         if(webcamStream){webcamStream.getTracks().forEach(t=>t.stop());webcamStream=null;}
         webcamVideo.pause();webcamVideo.srcObject=null;webcamVideo.style.opacity='0';
         setCameraButtonState(false);updateCameraPreviewState(false,'Đang chuyển camera…');
@@ -665,7 +886,7 @@
       function testRtmpSettings(){
         const raw=document.getElementById('rtmpUrl')?.value.trim()||'';
         const key=document.getElementById('rtmpKey')?.value.trim()||'';
-        try{const u=new URL(raw);if(!['rtmp:','rtmps:'].includes(u.protocol))throw new Error('Địa chỉ phải bắt đầu bằng rtmp:// hoặc rtmps://');if(!key)throw new Error('Hãy nhập Stream Key.');setStatus('Cấu hình RTMP hợp lệ về định dạng. Chưa kiểm tra kết nối hoặc xác thực với máy chủ.');}
+        try{const u=new URL(raw);if(!['rtmp:','rtmps:'].includes(u.protocol))throw new Error('Địa chỉ phải bắt đầu bằng rtmp:// hoặc rtmps://');if(!key)throw new Error('Hãy nhập Stream Key hoặc liên kết nền tảng để lấy khóa tự động.');setStatus('Cấu hình RTMP hợp lệ về định dạng. Chưa kiểm tra kết nối hoặc xác thực với máy chủ.');}
         catch(e){setStatus('Cấu hình RTMP chưa hợp lệ: '+e.message);}
       }
       async function toggleStream(){if(isLive){await stopLiveStream();return;}await startLiveStream();}
@@ -693,11 +914,22 @@
         rtmpPublisher.updateOverlay(buildNativeOverlaySnapshot()).catch(error=>console.warn('Native overlay update:',error));
       }
       async function startLiveStream(){
-        const url=document.getElementById('rtmpUrl')?.value.trim()||'';
-        const key=document.getElementById('rtmpKey')?.value.trim()||'';
+        const platform=selectedDestination();
+        let url=document.getElementById('rtmpUrl')?.value.trim()||'';
+        let key=document.getElementById('rtmpKey')?.value.trim()||'';
+
+        if ((!url || !key) && platform !== 'custom') {
+          const creds = await ensurePlatformStreamCredentials(platform);
+          if (creds) {
+            url = creds.rtmpUrl || url;
+            key = creds.streamKey || key;
+            applyPlatformCredentials(creds);
+          }
+        }
+
         // Native publisher captures camera and microphone itself. WebView preview toggles
         // are intentionally not used as proof of native capture readiness.
-        try{const parsed=new URL(url);if(!['rtmp:','rtmps:'].includes(parsed.protocol))throw new Error('URL phải dùng giao thức RTMP hoặc RTMPS.');if(!key)throw new Error('Chưa nhập Stream Key.');}
+        try{const parsed=new URL(url);if(!['rtmp:','rtmps:'].includes(parsed.protocol))throw new Error('URL phải dùng giao thức RTMP hoặc RTMPS.');if(!key)throw new Error('Chưa có Stream Key. Hãy liên kết nền tảng hoặc dán Stream Key.');}
         catch(e){setStatus('Thông tin RTMP chưa hợp lệ: '+e.message);switchTab('settings');return;}
         // Capacitor native plugin must own camera/mic capture + H.264/AAC encoding + RTMP socket.
         // A browser MediaStream cannot be passed through the Capacitor bridge as a native stream.
