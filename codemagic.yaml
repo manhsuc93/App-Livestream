@@ -134,6 +134,35 @@ workflows:
           test -f ios/App/App/Info.plist
           test -f ios/App/Podfile
           grep -q "SucstudioliveRtmpPublisher" ios/App/Podfile
+      - name: Set iOS deployment target to 15.0
+        script: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          podfile = Path("ios/App/Podfile")
+          t = podfile.read_text()
+          t = re.sub(r"platform :ios, '[0-9.]+'", "platform :ios, '15.0'", t)
+          fix = (
+              "post_install do |installer|\n"
+              "  installer.pods_project.targets.each do |target|\n"
+              "    target.build_configurations.each do |config|\n"
+              "      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'\n"
+              "    end\n"
+              "  end\n"
+          )
+          t = t.replace("post_install do |installer|\n", fix, 1)
+          podfile.write_text(t)
+
+          proj = Path("ios/App/App.xcodeproj/project.pbxproj")
+          x = proj.read_text()
+          x = re.sub(r"IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;", "IPHONEOS_DEPLOYMENT_TARGET = 15.0;", x)
+          proj.write_text(x)
+          print("Deployment target set to 15.0")
+          PY
+          grep -n "platform :ios" ios/App/Podfile
+          grep -c "IPHONEOS_DEPLOYMENT_TARGET = 15.0" ios/App/App.xcodeproj/project.pbxproj
       - name: Install CocoaPods dependencies
         script: |
           set -euo pipefail
