@@ -179,6 +179,8 @@ workflows:
         script: |
           set -euo pipefail
           mkdir -p /tmp/xcodebuild_logs
+          LOG=/tmp/xcodebuild_logs/build.log
+          set +e
           xcodebuild -workspace ios/App/App.xcworkspace \
             -scheme App \
             -configuration Release \
@@ -186,7 +188,18 @@ workflows:
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$CM_BUILD_DIR/build/ios" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            build 2>&1 | tee /tmp/xcodebuild_logs/build.log
+            build > "$LOG" 2>&1
+          STATUS=$?
+          set -e
+          if [ "$STATUS" -ne 0 ]; then
+            echo ""
+            echo "################ TOM TAT LOI BUILD ################"
+            grep -nE "error:|fatal error|\*\* BUILD FAILED|Stack dump|While (evaluating|running|compiling)|Compiling .* for module" "$LOG" | sort -u -t: -k2 | head -40
+            echo "################ 30 DONG CUOI ################"
+            tail -n 30 "$LOG"
+            exit "$STATUS"
+          fi
+          echo "Build OK"
       - name: Package unsigned IPA
         script: |
           set -euo pipefail
