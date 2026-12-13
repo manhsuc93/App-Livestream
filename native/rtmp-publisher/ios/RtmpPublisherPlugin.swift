@@ -1,6 +1,5 @@
 import Foundation
 import AVFoundation
-import VideoToolbox
 import UIKit
 import Capacitor
 import HaishinKit
@@ -42,19 +41,15 @@ public class RtmpPublisherPlugin: CAPPlugin, CAPBridgedPlugin {
         }
 
         let video = call.getObject("video") ?? [:]
-        let codec = (video["codec"] as? String) ?? "h264"
-        guard codec == "h264" || codec == "hevc" else {
-            call.reject("Codec chỉ hỗ trợ h264 hoặc hevc", "UNSUPPORTED_CODEC")
-            return
-        }
-        if codec == "hevc" && !VTIsHardwareEncodeSupported(kCMVideoCodecType_HEVC) {
-            call.reject("Thiết bị không hỗ trợ mã hóa H.265 bằng phần cứng.", "HEVC_NOT_SUPPORTED")
+        let codec = ((video["codec"] as? String) ?? "h264").lowercased()
+        guard codec == "h264" else {
+            call.reject("Hiện tại chỉ hỗ trợ codec H.264.", "UNSUPPORTED_CODEC")
             return
         }
 
         pendingCall = call
         streamKey = key
-        activeCodec = codec
+        activeCodec = "h264"
         isStarting = true
 
         AVCaptureDevice.requestAccess(for: .video) { [weak self] videoAllowed in
@@ -65,7 +60,7 @@ public class RtmpPublisherPlugin: CAPPlugin, CAPBridgedPlugin {
                         self.fail("Bạn cần cấp quyền Camera và Micro để phát trực tiếp.", code: "PERMISSION_DENIED")
                         return
                     }
-                    self.startEngine(url: url, call: call, video: video, codec: codec)
+                    self.startEngine(url: url, call: call, video: video, codec: "h264")
                 }
             }
         }
@@ -96,9 +91,7 @@ public class RtmpPublisherPlugin: CAPPlugin, CAPBridgedPlugin {
             let height = video["height"] as? Int ?? 720
             let fps = video["fps"] as? Int ?? 30
             let bitrate = video["bitrate"] as? Int ?? 2_500_000
-            let profile = codec == "hevc"
-                ? kVTProfileLevel_HEVC_Main_AutoLevel as String
-                : kVTProfileLevel_H264_Baseline_3_1 as String
+            let profile = kVTProfileLevel_H264_Baseline_3_1 as String
 
             rtmp.frameRate = Float64(fps)
             rtmp.sessionPreset = width >= 1920 ? .hd1920x1080 : .hd1280x720
@@ -200,8 +193,8 @@ public class RtmpPublisherPlugin: CAPPlugin, CAPBridgedPlugin {
         if overlayData == nil, let options = call.options as? [String: Any] {
             var converted: JSObject = [:]
             for (key, value) in options {
-                if let k = key as? String, let jsVal = value as? JSValue {
-                    converted[k] = jsVal
+                if let jsVal = value as? JSValue {
+                    converted[key] = jsVal
                 }
             }
             if !converted.isEmpty {
@@ -215,7 +208,7 @@ public class RtmpPublisherPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func getCapabilities(_ call: CAPPluginCall) {
         call.resolve([
             "h264": true,
-            "hevc": VTIsHardwareEncodeSupported(kCMVideoCodecType_HEVC),
+            "hevc": false,
             "rtmp": true,
             "rtmps": true,
             "overlay": true,
