@@ -67,7 +67,14 @@ workflows:
                       s = s[:pos] + '\n        maven { url "https://jitpack.io" }' + s[pos:]
                       p.write_text(s)
 
-          print("Android repositories configured.")
+          for gradle_file in Path("android").rglob("build.gradle"):
+              gtext = gradle_file.read_text()
+              updated = re.sub(r"JavaVersion\.VERSION_21", "JavaVersion.VERSION_17", gtext)
+              updated = re.sub(r"jvmTarget\s*=\s*['\"]21['\"]", "jvmTarget = '17'", updated)
+              if updated != gtext:
+                  gradle_file.write_text(updated)
+
+          print("Android repositories and Java 17 configured.")
           PY
 
           test -x android/gradlew
@@ -77,17 +84,28 @@ workflows:
           set -euo pipefail
           mkdir -p /tmp/gradle
           LOG=/tmp/gradle/android-build.log
+
+          if command -v /usr/libexec/java_home >/dev/null 2>&1; then
+            JDK17_HOME="$(/usr/libexec/java_home -v 17 2>/dev/null || true)"
+            if [ -n "$JDK17_HOME" ]; then
+              export JAVA_HOME="$JDK17_HOME"
+              export PATH="$JAVA_HOME/bin:$PATH"
+            fi
+          fi
+
+          java -version > "$LOG" 2>&1 || true
+
           cd android
           chmod +x gradlew
 
           set +e
-          ./gradlew --no-daemon --stacktrace assembleDebug > "$LOG" 2>&1
+          ./gradlew --no-daemon --stacktrace assembleDebug >> "$LOG" 2>&1
           STATUS=$?
           set -e
 
           if [ "$STATUS" -ne 0 ]; then
             echo "######## ANDROID BUILD ERRORS ########"
-            grep -nE "error:|FAILURE:|Caused by:|Execution failed for task" "$LOG" | tail -n 60 || true
+            grep -nE "error:|FAILURE:|Caused by:|Execution failed for task|invalid source release" "$LOG" | tail -n 60 || true
             echo "######## LAST 60 LOG LINES ########"
             tail -n 60 "$LOG" || true
             exit "$STATUS"
@@ -296,4 +314,5 @@ workflows:
     artifacts:
       - build/ios/Sucstudiolive-iOS-unsigned.ipa.zip
       - build/ios/Sucstudiolive-iOS-unsigned.ipa
+      - /tmp/gradle/android-build.log
       - /tmp/xcodebuild_logs/*.log
