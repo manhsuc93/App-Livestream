@@ -45,7 +45,7 @@ workflows:
               if not p.exists():
                   raise SystemExit(f"Missing: {name}")
               text = p.read_text()
-              if mirror not in text:
+              if mirror not in text and re.search(r"^\s*google\(\)\s*$", text, flags=re.MULTILINE):
                   text = re.sub(
                       r"^(\s*)google\(\)\s*$",
                       lambda m: f"{m.group(1)}{mirror}\n{m.group(1)}google()",
@@ -60,16 +60,12 @@ workflows:
           if "jitpack.io" not in s:
               marker = "allprojects {"
               start = s.find(marker)
-              if start < 0:
-                  raise SystemExit("Cannot find allprojects block")
-
-              repo = s.find("repositories {", start)
-              if repo < 0:
-                  raise SystemExit("Cannot find repositories block")
-
-              pos = repo + len("repositories {")
-              s = s[:pos] + '\n        maven { url "https://jitpack.io" }' + s[pos:]
-              p.write_text(s)
+              if start >= 0:
+                  repo = s.find("repositories {", start)
+                  if repo >= 0:
+                      pos = repo + len("repositories {")
+                      s = s[:pos] + '\n        maven { url "https://jitpack.io" }' + s[pos:]
+                      p.write_text(s)
 
           print("Android repositories configured.")
           PY
@@ -79,8 +75,25 @@ workflows:
       - name: Build debug APK
         script: |
           set -euo pipefail
+          mkdir -p /tmp/gradle
+          LOG=/tmp/gradle/android-build.log
           cd android
-          ./gradlew --no-daemon --refresh-dependencies assembleDebug
+          chmod +x gradlew
+
+          set +e
+          ./gradlew --no-daemon --stacktrace assembleDebug > "$LOG" 2>&1
+          STATUS=$?
+          set -e
+
+          if [ "$STATUS" -ne 0 ]; then
+            echo "######## ANDROID BUILD ERRORS ########"
+            grep -nE "error:|FAILURE:|Caused by:|Execution failed for task" "$LOG" | tail -n 60 || true
+            echo "######## LAST 60 LOG LINES ########"
+            tail -n 60 "$LOG" || true
+            exit "$STATUS"
+          fi
+
+          tail -n 30 "$LOG"
           test -s app/build/outputs/apk/debug/app-debug.apk
 
     artifacts:
